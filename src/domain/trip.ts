@@ -244,7 +244,23 @@ export interface TripRuntimeState {
   firedStages: AlertStage[];
   /** 열차를 마지막으로 실제 관측한 시각 */
   lastSeenAt: number | null;
+  /** 마지막으로 역이 바뀐 시각. 역간 소요시간 추정에 쓴다. */
+  lastStationChangedAt: number | null;
+  /** 관측으로 보정한 역간 평균 소요시간(초) */
+  stopSeconds: number;
   finished: boolean;
+}
+
+/** 수도권 전철의 대략적인 역간 소요시간(주행 + 정차). */
+export const DEFAULT_STOP_SECONDS = 110;
+
+/** 실제 관측값을 지수이동평균으로 반영해 역간 소요시간을 보정한다. */
+export function updateStopSeconds(current: number, elapsedSeconds: number, stops: number): number {
+  if (stops <= 0) return current;
+  const observed = elapsedSeconds / stops;
+  // 정차 지연이나 관측 누락으로 생기는 극단값은 버린다.
+  if (observed < 40 || observed > 400) return current;
+  return Math.round(current * 0.7 + observed * 0.3);
 }
 
 export function initialRuntime(plan: TripPlan): TripRuntimeState {
@@ -254,8 +270,62 @@ export function initialRuntime(plan: TripPlan): TripRuntimeState {
     lastStation: null,
     firedStages: [],
     lastSeenAt: null,
+    lastStationChangedAt: null,
+    stopSeconds: DEFAULT_STOP_SECONDS,
     finished: false,
   };
+}
+
+/** 각 알림 단계가 발생하는 지점까지 남은 정거장 수. */
+export function stopsUntilStage(plan: TripPlan, stage: AlertStage): number | null {
+  switch (stage) {
+    case 'headsUp':
+      return plan.alertBeforeStops;
+    case 'nextStop':
+      return 1;
+    case 'arrived':
+      return 0;
+    default:
+      return null;
+  }
+}
+
+export interface PredictedAlert {
+  stage: AlertStage;
+  /** 알림이 울려야 하는 시각 (epoch ms) */
+  at: number;
+  secondsFromNow: number;
+}
+
+/**
+ * 앞으로 울릴 알림 시각을 예측한다.
+ *
+ * 백그라운드 폴링만으로는 정거장 단위의 알림을 제때 낼 수 없으므로,
+ * 예측 시각에 로컬 알림을 미리 예약해 두고 앱이 다시 깨어날 때마다 보정한다.
+ */
+export function predictAlerts(
+  plan: TripPlan,
+  progress: TripProgress,
+  state: TripRuntimeState,
+  now = Date.now(),
+): PredictedAlert[] {
+  if (progress.remainingStops === null || progress.offRoute) return [];
+  const fired = new Set(state.firedStages);
+  const stopSeconds = state.stopSeconds || DEFAULT_STOP_SECONDS;
+  const out: PredictedAlert[] = [];
+
+  for (const stage of ['headsUp', 'nextStop', 'arrived'] as const) {
+    if (fired.has(stage)) continue;
+    const target = stopsUntilStage(plan, stage);
+    if (target === null) continue;
+    const stopsAway = progress.remainingStops - target;
+    if (stopsAway <= 0) continue;
+    // 알림 단계가 겹치면(도착 1정거장 전 설정 등) 중복 예약하지 않는다.
+    if (stage === 'headsUp' && plan.alertBeforeStops <= 1) continue;
+    const secondsFromNow = Math.round(stopsAway * stopSeconds);
+    out.push({ stage, at: now + secondsFromNow * 1000, secondsFromNow });
+  }
+  return out;
 }
 
 export interface TripTickResult {
@@ -293,12 +363,24 @@ export function tickTrip(
   const effective = progress.offRoute ? resolveProgress(plan, state.lastStation) : progress;
 
   const alerts = decideAlerts(plan, effective, state.firedStages);
+  const nextStation = effective.currentStation ?? state.lastStation;
+  const movedStops =
+    state.lastStation && nextStation && state.lastStation !== nextStation
+      ? Math.abs(plan.path.indexOf(nextStation) - plan.path.indexOf(state.lastStation))
+      : 0;
+  const changed = movedStops > 0;
+
   const nextState: TripRuntimeState = {
     planId: plan.id,
     trainNo: train ? train.trainNo : state.trainNo,
-    lastStation: effective.currentStation ?? state.lastStation,
+    lastStation: nextStation,
     firedStages: mergeFiredStages(state.firedStages, alerts),
     lastSeenAt: train ? now : state.lastSeenAt,
+    lastStationChangedAt: changed || state.lastStationChangedAt === null ? now : state.lastStationChangedAt,
+    stopSeconds:
+      changed && state.lastStationChangedAt !== null
+        ? updateStopSeconds(state.stopSeconds, (now - state.lastStationChangedAt) / 1000, movedStops)
+        : state.stopSeconds,
     finished: effective.arrived,
   };
 

@@ -1,13 +1,16 @@
 import type { TrainPosition } from '../src/api/types';
 import {
+  DEFAULT_STOP_SECONDS,
   TripRouteError,
   createTrip,
   decideAlerts,
   formatOngoing,
   initialRuntime,
   pickBoardingTrain,
+  predictAlerts,
   resolveProgress,
   tickTrip,
+  updateStopSeconds,
 } from '../src/domain/trip';
 
 function train(
@@ -195,5 +198,79 @@ describe('추적 틱', () => {
       stages.push(...tick.alerts.map((a) => a.stage));
     }
     expect(stages).toEqual(['boarded', 'headsUp', 'nextStop', 'arrived']);
+  });
+});
+
+describe('역간 소요시간 학습', () => {
+  it('관측값을 지수이동평균으로 반영한다', () => {
+    expect(updateStopSeconds(110, 200, 1)).toBe(137);
+    expect(updateStopSeconds(110, 400, 2)).toBe(137);
+  });
+
+  it('비정상적인 관측값은 버린다', () => {
+    expect(updateStopSeconds(110, 10, 1)).toBe(110);
+    expect(updateStopSeconds(110, 5000, 1)).toBe(110);
+    expect(updateStopSeconds(110, 300, 0)).toBe(110);
+  });
+
+  it('역이 바뀌면 소요시간을 갱신한다', () => {
+    const start = 1_000_000;
+    let state = tickTrip(plan, initialRuntime(plan), [
+      train('여의도', '중앙보훈병원', { trainNo: '9101' }),
+    ], start).state;
+    expect(state.lastStationChangedAt).toBe(start);
+
+    state = tickTrip(plan, state, [train('샛강', '중앙보훈병원', { trainNo: '9101' })], start + 180_000).state;
+    expect(state.stopSeconds).toBe(updateStopSeconds(DEFAULT_STOP_SECONDS, 180, 1));
+    expect(state.lastStationChangedAt).toBe(start + 180_000);
+  });
+
+  it('역이 그대로면 소요시간을 건드리지 않는다', () => {
+    const start = 1_000_000;
+    let state = tickTrip(plan, initialRuntime(plan), [
+      train('여의도', '중앙보훈병원', { trainNo: '9101' }),
+    ], start).state;
+    const after = tickTrip(plan, state, [train('여의도', '중앙보훈병원', { trainNo: '9101' })], start + 60_000).state;
+    expect(after.stopSeconds).toBe(DEFAULT_STOP_SECONDS);
+    expect(after.lastStationChangedAt).toBe(start);
+  });
+});
+
+describe('알림 시각 예측', () => {
+  const now = 1_000_000;
+
+  it('남은 단계마다 예상 시각을 낸다', () => {
+    const state = { ...initialRuntime(plan), stopSeconds: 100 };
+    const progress = resolveProgress(plan, '여의도'); // 10정거장 남음
+    const predicted = predictAlerts(plan, progress, state, now);
+    expect(predicted.map((p) => p.stage)).toEqual(['headsUp', 'nextStop', 'arrived']);
+    // headsUp 은 2정거장 전 = 8정거장 뒤
+    expect(predicted[0].secondsFromNow).toBe(800);
+    expect(predicted[2].secondsFromNow).toBe(1000);
+    expect(predicted[2].at).toBe(now + 1_000_000);
+  });
+
+  it('이미 보낸 단계는 예약하지 않는다', () => {
+    const state = { ...initialRuntime(plan), stopSeconds: 100, firedStages: ['headsUp'] as const };
+    const predicted = predictAlerts(plan, resolveProgress(plan, '여의도'), { ...state, firedStages: ['headsUp'] }, now);
+    expect(predicted.map((p) => p.stage)).toEqual(['nextStop', 'arrived']);
+  });
+
+  it('이미 지난 단계는 예약하지 않는다', () => {
+    const state = { ...initialRuntime(plan), stopSeconds: 100 };
+    const predicted = predictAlerts(plan, resolveProgress(plan, '사평'), state, now);
+    expect(predicted.map((p) => p.stage)).toEqual(['arrived']);
+  });
+
+  it('미리 알림이 1정거장 전이면 하차 알림과 겹치지 않게 건너뛴다', () => {
+    const near = createTrip({ lineId: '1009', origin: '여의도', destination: '신논현', alertBeforeStops: 1 });
+    const state = { ...initialRuntime(near), stopSeconds: 100 };
+    const predicted = predictAlerts(near, resolveProgress(near, '여의도'), state, now);
+    expect(predicted.map((p) => p.stage)).toEqual(['nextStop', 'arrived']);
+  });
+
+  it('경로를 벗어나면 예약하지 않는다', () => {
+    const state = { ...initialRuntime(plan), stopSeconds: 100 };
+    expect(predictAlerts(plan, resolveProgress(plan, '언주'), state, now)).toEqual([]);
   });
 });
