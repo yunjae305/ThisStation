@@ -1,0 +1,19 @@
+[
+  { "id": "1001", "name": "1호선", "short": "1", "color": "#0052A4", "textColor": "#FFFFFF" },
+  { "id": "1002", "name": "2호선", "short": "2", "color": "#00A84D", "textColor": "#FFFFFF" },
+  { "id": "1003", "name": "3호선", "short": "3", "color": "#EF7C1C", "textColor": "#FFFFFF" },
+  { "id": "1004", "name": "4호선", "short": "4", "color": "#00A5DE", "textColor": "#FFFFFF" },
+  { "id": "1005", "name": "5호선", "short": "5", "color": "#996CAC", "textColor": "#FFFFFF" },
+  { "id": "1006", "name": "6호선", "short": "6", "color": "#CD7C2F", "textColor": "#FFFFFF" },
+  { "id": "1007", "name": "7호선", "short": "7", "color": "#747F00", "textColor": "#FFFFFF" },
+  { "id": "1008", "name": "8호선", "short": "8", "color": "#E6186C", "textColor": "#FFFFFF" },
+  { "id": "1009", "name": "9호선", "short": "9", "color": "#BB8336", "textColor": "#FFFFFF" },
+  { "id": "1077", "name": "신분당선", "short": "신분당", "color": "#D4003B", "textColor": "#FFFFFF" },
+  { "id": "1075", "name": "수인분당선", "short": "수인분당", "color": "#FABE00", "textColor": "#3A3A3A" },
+  { "id": "1063", "name": "경의중앙선", "short": "경의중앙", "color": "#77C4A3", "textColor": "#FFFFFF" },
+  { "id": "1065", "name": "공항철도", "short": "공항", "color": "#0090D2", "textColor": "#FFFFFF" },
+  { "id": "1067", "name": "경춘선", "short": "경춘", "color": "#0C8E72", "textColor": "#FFFFFF" },
+  { "id": "1092", "name": "우이신설선", "short": "우이신설", "color": "#B0CE18", "textColor": "#3A3A3A" },
+  { "id": "1093", "name": "서해선", "short": "서해", "color": "#8FC31F", "textColor": "#FFFFFF" },
+  { "id": "1081", "name": "경강선", "short": "경강", "color": "#003DA5", "textColor": "#FFFFFF" }
+]
