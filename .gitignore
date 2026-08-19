@@ -40,3 +40,6 @@ yarn-error.*
 /ios
 /android
 .station-audit.json
+
+# @bacons/apple-targets 가 prebuild 때 다시 만드는 파일
+targets/*/Assets.xcassets/

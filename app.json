@@ -1,29 +1,96 @@
 {
   "expo": {
-    "name": "ThisStation",
-    "slug": "ThisStation",
+    "name": "이번역 전광판",
+    "slug": "thisstation",
+    "scheme": "thisstation",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#080C0A",
+    "primaryColor": "#39FF7A",
+    "locales": {
+      "ko": "./locales/ko.json"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.yunjae305.thisstation",
+      "buildNumber": "1",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.yunjae305.thisstation.widget"
+        ]
+      },
+      "infoPlist": {
+        "CFBundleDisplayName": "이번역 전광판",
+        "UIBackgroundModes": [
+          "fetch",
+          "processing"
+        ],
+        "NSAppTransportSecurity": {
+          "NSExceptionDomains": {
+            "swopenapi.seoul.go.kr": {
+              "NSExceptionAllowsInsecureHTTPLoads": true,
+              "NSIncludesSubdomains": true
+            }
+          }
+        }
+      }
     },
     "android": {
+      "package": "com.yunjae305.thisstation",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#080C0A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.INTERNET"
+      ]
     },
     "web": {
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
       "expo-router",
-      "expo-background-task"
-    ]
+      "expo-background-task",
+      [
+        "expo-notifications",
+        {
+          "color": "#39FF7A",
+          "defaultChannel": "trip-alert"
+        }
+      ],
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "SubwayBoard",
+              "label": "지하철 전광판",
+              "description": "실시간 지하철 위치를 홈 화면에서 바로",
+              "minWidth": "250dp",
+              "minHeight": "110dp",
+              "targetCellWidth": 4,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ],
+      "@bacons/apple-targets",
+      "./plugins/withSubwayApiCleartext"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
   }
 }
