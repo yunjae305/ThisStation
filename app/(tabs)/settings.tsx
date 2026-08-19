@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { requestPinWidget } from 'react-native-android-widget';
 import { Link, useLocalSearchParams } from 'expo-router';
 import { DATA_VERSION, getLine } from '../../src/domain/stations';
 import { useSettings } from '../../src/storage/SettingsContext';
+import { WIDGET_NAME } from '../../src/widget/androidHandler';
 import { LedText } from '../../src/ui/LedText';
 import { theme } from '../../src/ui/theme';
 
@@ -25,6 +27,16 @@ export default function SettingsScreen() {
   }, [params.lineId, params.station]);
 
   const homeLine = settings.home ? getLine(settings.home.lineId) : undefined;
+
+  const addWidget = async () => {
+    const accepted = await requestPinWidget({ widgetName: WIDGET_NAME }).catch(() => false);
+    if (!accepted) {
+      Alert.alert(
+        '위젯을 자동으로 추가할 수 없어요',
+        '홈 화면을 길게 누른 뒤 위젯 목록에서 "지하철 전광판"을 골라 추가해주세요.',
+      );
+    }
+  };
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
@@ -102,6 +114,21 @@ export default function SettingsScreen() {
         </View>
       </Section>
 
+      <Section title="홈 화면 위젯">
+        <LedText color={theme.color.textDim} size={12} glowRadius={0}>
+          {Platform.OS === 'ios'
+            ? '홈 화면을 길게 눌러 위젯을 추가하면 기본 역의 전광판이 표시됩니다.'
+            : '홈 화면에 전광판 위젯을 추가하면 앱을 열지 않고도 열차 위치를 볼 수 있어요.'}
+        </LedText>
+        {Platform.OS === 'android' ? (
+          <Pressable onPress={() => void addWidget()} style={styles.widgetButton}>
+            <LedText color={theme.color.led} size={13}>
+              홈 화면에 위젯 추가
+            </LedText>
+          </Pressable>
+        ) : null}
+      </Section>
+
       <Section title="실시간 API 키">
         <LedText color={theme.color.textDim} size={12} glowRadius={0}>
           서울열린데이터광장에서 무료로 발급받은 키를 넣으면 조회 제한 없이 쓸 수 있어요.
@@ -173,6 +200,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.space(2),
   },
   choiceActive: { backgroundColor: theme.color.led, borderColor: theme.color.led },
+  widgetButton: {
+    borderWidth: 1,
+    borderColor: theme.color.panelEdge,
+    borderRadius: theme.radius.md,
+    paddingVertical: theme.space(3),
+    alignItems: 'center',
+  },
   input: {
     backgroundColor: theme.color.panel,
     borderRadius: theme.radius.sm,
