@@ -79,7 +79,11 @@ function Track({ track, accent, compact }: TrackProps) {
         {track.markers.map((marker) => (
           <View
             key={marker.trainNo}
-            style={[styles.marker, { left: `${percentOf(marker.position)}%` }]}
+            style={[
+              styles.marker,
+              // 아이콘 폭(glyphSize * 1.5)의 절반만큼 당겨 칸 중앙에 맞춘다.
+              { left: `${percentOf(marker.position)}%`, marginLeft: (-glyphSize * 1.5) / 2 },
+            ]}
           >
             <TrainGlyph
               facingRight={track.movesRight}
@@ -177,8 +181,6 @@ const styles = StyleSheet.create({
   },
   marker: {
     position: 'absolute',
-    // 아이콘 폭의 절반만큼 왼쪽으로 당겨 칸 중앙에 맞춘다.
-    marginLeft: -13,
   },
   labelRow: {
     flexDirection: 'row',

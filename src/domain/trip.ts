@@ -248,6 +248,11 @@ export interface TripRuntimeState {
   lastStationChangedAt: number | null;
   /** 관측으로 보정한 역간 평균 소요시간(초) */
   stopSeconds: number;
+  /**
+   * 미리 예약해 둔 알림의 예정 시각. 앱이 잠든 사이 예약 알림이 울리면
+   * firedStages 에는 남지 않으므로, 예정 시각이 지난 단계는 발송된 것으로 본다.
+   */
+  predictedAt: Partial<Record<AlertStage, number>>;
   finished: boolean;
 }
 
@@ -272,8 +277,34 @@ export function initialRuntime(plan: TripPlan): TripRuntimeState {
     lastSeenAt: null,
     lastStationChangedAt: null,
     stopSeconds: DEFAULT_STOP_SECONDS,
+    predictedAt: {},
     finished: false,
   };
+}
+
+/** 예약해 둔 알림의 예정 시각을 상태에 기록한다. */
+export function withPredictedSchedule(
+  state: TripRuntimeState,
+  predicted: readonly PredictedAlert[],
+): TripRuntimeState {
+  const predictedAt: Partial<Record<AlertStage, number>> = {};
+  for (const item of predicted) predictedAt[item.stage] = item.at;
+  return { ...state, predictedAt };
+}
+
+/**
+ * 예정 시각이 이미 지난 예약 알림을 발송된 단계로 합친다.
+ * 같은 알림이 두 번 울리는 것을 막는다.
+ */
+export function stagesFiredBySchedule(
+  state: TripRuntimeState,
+  now: number,
+): AlertStage[] {
+  const fired = new Set<AlertStage>(state.firedStages);
+  for (const [stage, at] of Object.entries(state.predictedAt) as [AlertStage, number][]) {
+    if (at <= now) fired.add(stage);
+  }
+  return [...fired];
 }
 
 /** 각 알림 단계가 발생하는 지점까지 남은 정거장 수. */
@@ -362,7 +393,8 @@ export function tickTrip(
   // 경로를 벗어난 위치는 추적 상태를 흔들지 않도록 무시한다.
   const effective = progress.offRoute ? resolveProgress(plan, state.lastStation) : progress;
 
-  const alerts = decideAlerts(plan, effective, state.firedStages);
+  const alreadyFired = stagesFiredBySchedule(state, now);
+  const alerts = decideAlerts(plan, effective, alreadyFired);
   const nextStation = effective.currentStation ?? state.lastStation;
   const movedStops =
     state.lastStation && nextStation && state.lastStation !== nextStation
@@ -374,13 +406,14 @@ export function tickTrip(
     planId: plan.id,
     trainNo: train ? train.trainNo : state.trainNo,
     lastStation: nextStation,
-    firedStages: mergeFiredStages(state.firedStages, alerts),
+    firedStages: mergeFiredStages(alreadyFired, alerts),
     lastSeenAt: train ? now : state.lastSeenAt,
     lastStationChangedAt: changed || state.lastStationChangedAt === null ? now : state.lastStationChangedAt,
     stopSeconds:
       changed && state.lastStationChangedAt !== null
         ? updateStopSeconds(state.stopSeconds, (now - state.lastStationChangedAt) / 1000, movedStops)
         : state.stopSeconds,
+    predictedAt: state.predictedAt,
     finished: effective.arrived,
   };
 

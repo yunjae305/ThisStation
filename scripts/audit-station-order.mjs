@@ -49,7 +49,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function poll(line, rows) {
   const url = `http://swopenapi.seoul.go.kr/api/subway/${encodeURIComponent(apiKey)}/json/realtimePosition/0/${rows}/${encodeURIComponent(line.name)}`;
-  const res = await fetch(url);
+  // 응답이 오지 않는 경우가 있어 반드시 시간 제한을 둔다.
+  const res = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   const body = await res.json();
   const code = body.errorMessage?.code ?? body.code;
   if (code === 'ERROR-336' && rows > 5) return poll(line, 5);
@@ -95,39 +96,55 @@ for (const line of lines) {
     }
     if (points.length < 3) continue;
 
-    const ascending = points[points.length - 1].id > points[0].id;
-    const breaks = (list) => {
-      const out = [];
-      for (let i = 1; i < list.length; i += 1) {
-        const prev = list[i - 1];
-        const cur = list[i];
-        const ordered = ascending ? cur.id > prev.id : cur.id < prev.id;
-        if (!ordered) out.push([prev, cur]);
-      }
-      return out;
-    };
-
-    const violations = breaks(points);
-    // 나중에 개통한 역(마곡나루, 성남 등)은 노선 번호대 밖의 statnId 를 받는다.
-    // 한 역만 빼면 순서가 맞아떨어지면 순서 오류가 아니라 이런 예외로 본다.
-    const outliers = new Set();
-    for (const [prev, cur] of violations) {
-      for (const suspect of [prev, cur]) {
-        if (breaks(points.filter((p) => p !== suspect)).length === 0) outliers.add(suspect);
+    // statnId 는 노선 위 순번이지만 한 노선이 여러 번호대로 나뉘기도 한다.
+    // (경의중앙선은 경의선/중앙선이 합쳐져 번호대가 둘, 나중에 개통한 역은
+    //  번호대 밖의 ID 를 받는다.) 그래서 번호대별 구간으로 쪼개 각각 검사한다.
+    const runs = [];
+    let run = [points[0]];
+    for (let i = 1; i < points.length; i += 1) {
+      const prev = points[i - 1];
+      const cur = points[i];
+      const sequenceGap = cur.index - prev.index;
+      const idGap = Math.abs(Number(cur.id) - Number(prev.id));
+      // 사이에 낀 역 수에 비해 ID 가 지나치게 튀면 다른 번호대로 본다.
+      if (idGap > sequenceGap * 5 + 20) {
+        runs.push(run);
+        run = [cur];
+      } else {
+        run.push(cur);
       }
     }
-    const real = violations.filter(([prev, cur]) => !outliers.has(prev) && !outliers.has(cur));
+    runs.push(run);
 
     const label = `${line.name}/${seq.id}`;
-    const coverage = `관측 ${points.length}/${seq.stations.length}역`;
-    if (real.length) {
-      issues += real.length;
-      console.log(`✗ ${label}: ${coverage}, 순서 불일치 ${real.length}건`);
-      for (const [prev, cur] of real) console.log(`    ${prev.station}(${prev.id}) → ${cur.station}(${cur.id})`);
-    } else if (outliers.size) {
-      console.log(`✓ ${label}: ${coverage} 순서 일치 (번호대 예외: ${[...outliers].map((o) => o.station).join(', ')})`);
+    const violations = [];
+    let checkedPoints = 0;
+    for (const segment of runs) {
+      // 두 점만으로는 순서를 판단할 수 없다.
+      if (segment.length < 3) continue;
+      checkedPoints += segment.length;
+      const ascending = segment[segment.length - 1].id > segment[0].id;
+      for (let i = 1; i < segment.length; i += 1) {
+        const prev = segment[i - 1];
+        const cur = segment[i];
+        const ordered = ascending ? cur.id > prev.id : cur.id < prev.id;
+        if (!ordered) violations.push([prev, cur]);
+      }
+    }
+
+    const coverage = `관측 ${checkedPoints}/${seq.stations.length}역`;
+    const blocks = runs.filter((r) => r.length >= 3).length;
+    const suffix = blocks > 1 ? ` (번호대 ${blocks}구간)` : '';
+    if (violations.length) {
+      issues += violations.length;
+      console.log(`✗ ${label}: ${coverage}, 순서 불일치 ${violations.length}건${suffix}`);
+      for (const [prev, cur] of violations) {
+        console.log(`    ${prev.station}(${prev.id}) → ${cur.station}(${cur.id})`);
+      }
+    } else if (checkedPoints === 0) {
+      console.log(`- ${label}: 관측이 부족해 검사 생략`);
     } else {
-      console.log(`✓ ${label}: ${coverage} 순서 일치`);
+      console.log(`✓ ${label}: ${coverage} 순서 일치${suffix}`);
     }
   }
 }

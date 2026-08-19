@@ -8,6 +8,8 @@ import {
   resolveProgress,
   tickTrip,
   UNKNOWN_PROGRESS,
+  withPredictedSchedule,
+  type TripRuntimeState,
   type TripAlert,
   type TripPlan,
   type TripProgress,
@@ -76,8 +78,6 @@ export async function runTripTick(now = Date.now()): Promise<TickOutcome> {
   }
 
   const result = tickTrip(plan, trip.state, trains, now);
-  const nextTrip: StoredTrip = { plan, state: result.state };
-  await saveTrip(result.state.finished ? null : nextTrip);
 
   for (const alert of result.alerts) {
     await sendAlert(alert);
@@ -86,18 +86,18 @@ export async function runTripTick(now = Date.now()): Promise<TickOutcome> {
   if (result.state.finished) {
     await cancelPredictedAlerts();
     await clearOngoing();
-  } else {
-    const ongoing = formatOngoing(plan, result.progress);
-    await showOngoing(ongoing.title, ongoing.body);
-    await schedulePredictedAlerts(plan, result.progress, result.state, now);
+    await saveTrip(null);
+    return { trip: null, progress: result.progress, alerts: result.alerts, stale: result.stale };
   }
 
-  return {
-    trip: result.state.finished ? null : nextTrip,
-    progress: result.progress,
-    alerts: result.alerts,
-    stale: result.stale,
-  };
+  const ongoing = formatOngoing(plan, result.progress);
+  await showOngoing(ongoing.title, ongoing.body);
+  // 예약 시각을 상태에 남겨야, 앱이 잠든 사이 울린 알림을 다시 보내지 않는다.
+  const state = await schedulePredictedAlerts(plan, result.progress, result.state, now);
+  const nextTrip: StoredTrip = { plan, state };
+  await saveTrip(nextTrip);
+
+  return { trip: nextTrip, progress: result.progress, alerts: result.alerts, stale: result.stale };
 }
 
 /**
@@ -107,13 +107,14 @@ export async function runTripTick(now = Date.now()): Promise<TickOutcome> {
 export async function schedulePredictedAlerts(
   plan: TripPlan,
   progress: TripProgress,
-  state: Parameters<typeof predictAlerts>[2],
+  state: TripRuntimeState,
   now = Date.now(),
-): Promise<void> {
+): Promise<TripRuntimeState> {
   await cancelPredictedAlerts();
-  const predicted = predictAlerts(plan, progress, state, now);
+  const predicted = predictAlerts(plan, progress, state, now).filter(
+    (item) => item.secondsFromNow >= 5,
+  );
   for (const item of predicted) {
-    if (item.secondsFromNow < 5) continue;
     await Notifications.scheduleNotificationAsync({
       content: {
         title:
@@ -138,6 +139,7 @@ export async function schedulePredictedAlerts(
       },
     });
   }
+  return withPredictedSchedule(state, predicted);
 }
 
 /** 예측으로 잡아둔 알림만 골라 취소한다. */

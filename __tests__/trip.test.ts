@@ -9,8 +9,10 @@ import {
   pickBoardingTrain,
   predictAlerts,
   resolveProgress,
+  stagesFiredBySchedule,
   tickTrip,
   updateStopSeconds,
+  withPredictedSchedule,
 } from '../src/domain/trip';
 
 function train(
@@ -272,5 +274,45 @@ describe('알림 시각 예측', () => {
   it('경로를 벗어나면 예약하지 않는다', () => {
     const state = { ...initialRuntime(plan), stopSeconds: 100 };
     expect(predictAlerts(plan, resolveProgress(plan, '언주'), state, now)).toEqual([]);
+  });
+});
+
+describe('예약 알림 중복 방지', () => {
+  const now = 2_000_000;
+
+  it('예약 시각이 지난 단계는 발송된 것으로 본다', () => {
+    const state = withPredictedSchedule(initialRuntime(plan), [
+      { stage: 'headsUp', at: now - 1000, secondsFromNow: 0 },
+      { stage: 'arrived', at: now + 600_000, secondsFromNow: 600 },
+    ]);
+    expect(stagesFiredBySchedule(state, now).sort()).toEqual(['headsUp']);
+  });
+
+  it('앱이 잠든 사이 울린 알림을 다시 보내지 않는다', () => {
+    // 미리 알림을 예약해 둔 뒤, 그 시각이 지나서야 앱이 깨어난 상황
+    const scheduled = withPredictedSchedule(initialRuntime(plan), [
+      { stage: 'headsUp', at: now - 1000, secondsFromNow: 0 },
+    ]);
+    const result = tickTrip(
+      plan,
+      scheduled,
+      [train('고속터미널', '중앙보훈병원', { trainNo: '9101' })],
+      now,
+    );
+    expect(result.alerts).toEqual([]);
+    expect(result.state.firedStages).toContain('headsUp');
+  });
+
+  it('예약 시각이 아직 안 지났으면 실제 위치로 알린다', () => {
+    const scheduled = withPredictedSchedule(initialRuntime(plan), [
+      { stage: 'headsUp', at: now + 600_000, secondsFromNow: 600 },
+    ]);
+    const result = tickTrip(
+      plan,
+      scheduled,
+      [train('고속터미널', '중앙보훈병원', { trainNo: '9101' })],
+      now,
+    );
+    expect(result.alerts.map((a) => a.stage)).toEqual(['headsUp']);
   });
 });
